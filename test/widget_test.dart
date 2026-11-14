@@ -21,6 +21,7 @@ class FakeServer {
   final requests = <http.Request>[];
   final entries = <Map<String, dynamic>>[];
   bool loginOk = true;
+  bool emailTaken = false;
   bool accessExpired = false;
   int refreshCalls = 0;
 
@@ -36,6 +37,17 @@ class FakeServer {
         'refresh_token': 'refresh-1',
         'token_type': 'bearer',
         'expires_in': 900,
+      });
+    }
+    if (path == '/auth/register') {
+      if (emailTaken) return _json({'detail': 'Email 已被註冊'}, 400);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return _json({
+        'id': 'u1',
+        'email': body['email'],
+        'full_name': body['full_name'],
+        'is_active': true,
+        'is_superuser': false,
       });
     }
     if (path == '/auth/refresh') {
@@ -100,7 +112,10 @@ class FakeServer {
       ]);
     }
     if (path == '/home') {
-      final total = entries.fold<num>(0, (sum, e) => sum + num.parse(e['amount']));
+      final total = entries.fold<num>(
+        0,
+        (sum, e) => sum + num.parse(e['amount']),
+      );
       return _json({
         'display_name': 'Matt',
         'email': 'matt@example.com',
@@ -124,7 +139,10 @@ class FakeServer {
       });
     }
     if (path == '/transactions' && method == 'GET') {
-      final total = entries.fold<num>(0, (sum, e) => sum + num.parse(e['amount']));
+      final total = entries.fold<num>(
+        0,
+        (sum, e) => sum + num.parse(e['amount']),
+      );
       return _json({
         'date': request.url.queryParameters['on'],
         'type': request.url.queryParameters['type'],
@@ -183,10 +201,39 @@ Future<void> _pumpApp(
 }
 
 Future<void> _login(WidgetTester tester) async {
-  await tester.enterText(find.byKey(const Key('login-email')), 'matt@example.com');
+  await tester.enterText(
+    find.byKey(const Key('login-email')),
+    'matt@example.com',
+  );
   await tester.enterText(find.byKey(const Key('login-password')), 'secret-123');
   await tester.pump();
   await tester.tap(find.byKey(const Key('login-submit')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openRegister(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('login-toggle')));
+  await tester.tap(find.byKey(const Key('login-toggle')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _fillRegister(
+  WidgetTester tester, {
+  String password = 'secret-123',
+  String? confirm,
+}) async {
+  await tester.enterText(
+    find.byKey(const Key('register-email')),
+    'matt@example.com',
+  );
+  await tester.enterText(find.byKey(const Key('register-name')), ' Matt ');
+  await tester.enterText(find.byKey(const Key('register-password')), password);
+  await tester.enterText(
+    find.byKey(const Key('register-confirm')),
+    confirm ?? password,
+  );
+  await tester.ensureVisible(find.byKey(const Key('register-submit')));
+  await tester.tap(find.byKey(const Key('register-submit')));
   await tester.pumpAndSettle();
 }
 
@@ -216,12 +263,94 @@ void main() {
     final server = FakeServer()..loginOk = false;
     await _pumpApp(tester, server);
 
-    expect(find.text('歡迎回來'), findsOneWidget);
+    expect(find.text('記帳・規劃・達成目標'), findsOneWidget);
     expect(find.byKey(const Key('tab-home')), findsNothing);
 
     await _login(tester);
     expect(find.text('信箱或密碼錯誤'), findsOneWidget);
-    expect(find.text('歡迎回來'), findsOneWidget);
+    expect(find.text('記帳・規劃・達成目標'), findsOneWidget);
+  });
+
+  testWidgets('登入頁沒有第三方登入，點「立即註冊」開註冊頁，可以返回', (tester) async {
+    final server = FakeServer();
+    await _pumpApp(tester, server);
+
+    expect(find.textContaining('Google'), findsNothing);
+    expect(find.textContaining('Apple'), findsNothing);
+
+    await _openRegister(tester);
+    expect(find.text('建立你的 Moni 帳號'), findsOneWidget);
+    expect(find.text('密碼（至少 8 碼）'), findsOneWidget);
+    expect(find.text('確認密碼'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('auth-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('建立你的 Moni 帳號'), findsNothing);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+
+    await _openRegister(tester);
+    await tester.ensureVisible(find.byKey(const Key('register-toggle')));
+    await tester.tap(find.byKey(const Key('register-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+  });
+
+  testWidgets('註冊時密碼太短或兩次不一樣，不會送出', (tester) async {
+    final server = FakeServer();
+    await _pumpApp(tester, server);
+    await _openRegister(tester);
+
+    await _fillRegister(tester, password: 'short-1');
+    expect(find.text('密碼至少要 8 碼'), findsOneWidget);
+
+    await _fillRegister(tester, confirm: 'secret-124');
+    expect(find.text('兩次輸入的密碼不一樣'), findsOneWidget);
+
+    expect(server.hits('/auth/register'), isEmpty);
+  });
+
+  testWidgets('註冊成功後回登入頁，預填信箱並提示登入，不會自動登入', (tester) async {
+    final server = FakeServer();
+    final store = MemoryTokenStore();
+    await _pumpApp(tester, server, store: store);
+    await _openRegister(tester);
+    await _fillRegister(tester);
+
+    final register = server.hits('/auth/register').single;
+    expect(jsonDecode(register.body), {
+      'email': 'matt@example.com',
+      'password': 'secret-123',
+      'full_name': 'Matt',
+    });
+    // 還沒登入：沒有打登入 API、沒有存 token、還在登入頁。
+    expect(server.hits('/auth/login'), isEmpty);
+    expect(await store.read(), isNull);
+    expect(find.text('建立你的 Moni 帳號'), findsNothing);
+    expect(find.byKey(const Key('tab-home')), findsNothing);
+    expect(find.text('註冊成功，請登入'), findsOneWidget);
+
+    // 信箱已經填好，密碼是空的。
+    TextField field(String key) => tester.widget<TextField>(find.byKey(Key(key)));
+    expect(field('login-email').controller!.text, 'matt@example.com');
+    expect(field('login-password').controller!.text, isEmpty);
+
+    // 只要再輸入密碼就能登入。
+    await tester.enterText(find.byKey(const Key('login-password')), 'secret-123');
+    await tester.tap(find.byKey(const Key('login-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('今天安心可花'), findsOneWidget);
+    expect(await store.read(), isNotNull);
+  });
+
+  testWidgets('信箱已被註冊時留在註冊頁並顯示原因', (tester) async {
+    final server = FakeServer()..emailTaken = true;
+    await _pumpApp(tester, server);
+    await _openRegister(tester);
+    await _fillRegister(tester);
+
+    expect(find.text('Email 已被註冊'), findsOneWidget);
+    expect(find.text('建立你的 Moni 帳號'), findsOneWidget);
+    expect(server.hits('/auth/login'), isEmpty);
   });
 
   testWidgets('登入後進首頁，用表單格式送出 email，並載入分類', (tester) async {
@@ -230,8 +359,14 @@ void main() {
     await _login(tester);
 
     final login = server.hits('/auth/login').single;
-    expect(login.headers['content-type'], contains('application/x-www-form-urlencoded'));
-    expect(login.bodyFields, {'username': 'matt@example.com', 'password': 'secret-123'});
+    expect(
+      login.headers['content-type'],
+      contains('application/x-www-form-urlencoded'),
+    );
+    expect(login.bodyFields, {
+      'username': 'matt@example.com',
+      'password': 'secret-123',
+    });
 
     // 問候語會隨時間變（早安、午安、晚安），只確認有叫到名字。
     expect(find.textContaining('，Matt'), findsOneWidget);
@@ -333,7 +468,7 @@ void main() {
     await tester.tap(find.byKey(const Key('tab-logout')));
     await tester.pumpAndSettle();
 
-    expect(find.text('歡迎回來'), findsOneWidget);
+    expect(find.text('記帳・規劃・達成目標'), findsOneWidget);
     expect(server.hits('/auth/logout'), hasLength(1));
     expect(await store.read(), isNull);
   });
@@ -344,7 +479,7 @@ void main() {
     await store.write((access: 'access-1', refresh: 'refresh-1'));
     await _pumpApp(tester, server, store: store);
 
-    expect(find.text('歡迎回來'), findsNothing);
+    expect(find.text('記帳・規劃・達成目標'), findsNothing);
     expect(find.text('今天安心可花'), findsOneWidget);
     expect(server.hits('/auth/login'), isEmpty);
   });

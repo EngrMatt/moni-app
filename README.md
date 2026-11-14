@@ -4,7 +4,7 @@
 
 ## 畫面
 
-- 登入／註冊：信箱加密碼，登入狀態會記住，重開 App 不用重新登入
+- 登入、註冊（各一頁）：信箱加密碼，註冊可填暱稱，註冊成功後回登入頁自己登入；登入狀態會記住，重開 App 不用重新登入
 - 首頁：今天安心可花、本月預算、本月前三大支出分類、今日／本月收支，可設定與調整本月預算
 - 記帳：支出／收入切換、依日期查帳、手動記一筆、長按刪除、分類管理（新增、刪除）
 - 底部「登出」：暫時的做法，點了就登出
@@ -31,7 +31,7 @@ flutter run
 flutter run --dart-define=API_BASE_URL=http://192.168.x.x:8077
 ```
 
-登入頁最下方會顯示目前連到哪裡。目前 Android 開了明碼 HTTP（`usesCleartextTraffic`），只為了連本機開發；上線前要改成 HTTPS 並拿掉。
+目前 Android 開了明碼 HTTP（`usesCleartextTraffic`），只為了連本機開發；上線前要改成 HTTPS 並拿掉。
 
 ## 測試
 
@@ -39,7 +39,7 @@ flutter run --dart-define=API_BASE_URL=http://192.168.x.x:8077
 flutter test
 ```
 
-測試用假的 HTTP 伺服器，涵蓋登入、記帳、刪除、token 過期自動換新、登出，不需要真的 API。
+測試用假的 HTTP 伺服器，涵蓋登入、註冊、記帳、刪除、token 過期自動換新、登出，不需要真的 API。
 
 ## 目錄
 

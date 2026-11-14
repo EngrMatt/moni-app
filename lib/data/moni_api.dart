@@ -130,7 +130,8 @@ class MoniApi {
     return me();
   }
 
-  Future<UserProfile> register(
+  /// 只建立帳號，不會登入。
+  Future<void> register(
     String email,
     String password, {
     String? fullName,
@@ -145,7 +146,6 @@ class MoniApi {
       },
       auth: false,
     );
-    return login(email, password);
   }
 
   Future<void> logout() async {

@@ -47,9 +47,9 @@ class MoniController extends ChangeNotifier {
     await _enter();
   }
 
-  Future<void> register(String email, String password, String fullName) async {
-    user = await api.register(email, password, fullName: fullName.trim());
-    await _enter();
+  /// 只建立帳號；之後要回登入頁自己登入。
+  Future<void> register(String email, String password, String fullName) {
+    return api.register(email, password, fullName: fullName.trim());
   }
 
   Future<void> _enter() async {
