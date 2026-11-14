@@ -1,51 +1,108 @@
 import 'package:flutter/material.dart';
 
 import '../app/moni_controller.dart';
-import '../data/catalog.dart';
+import '../data/moni_api.dart';
 import '../domain/format.dart';
 import '../domain/models.dart';
 import '../theme/moni_theme.dart';
-import 'flows/add_entry_page.dart';
+import 'flows/manual_entry_page.dart';
 import 'widgets.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  HomeSummary? data;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = AppScope.read(context).api;
+    if (error != null) setState(() => error = null);
+    try {
+      final result = await api.home();
+      if (!mounted) return;
+      setState(() {
+        data = result;
+        error = null;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => error = e.message);
+    }
+  }
+
+  Future<void> _openEntry(DateTime day) async {
+    await pushMoniPage(context, ManualEntryPage(day: day));
+    if (mounted) _load();
+  }
+
+  Future<void> _editBudget(HomeSummary summary) async {
+    final api = AppScope.read(context).api;
+    final amount = await showDialog<String>(
+      context: context,
+      builder: (context) => _BudgetDialog(initial: summary.budgetAmount),
+    );
+    if (amount == null || !mounted) return;
+    try {
+      await api.setMonthlyBudget(amount);
+      if (mounted) _load();
+    } on ApiException catch (e) {
+      if (mounted) showMoniInfo(context, '預算沒有儲存', e.message);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final goal = mockGoals.first;
-    final pct = goalProgressPercent(goal.currentAmount, goal.targetAmount);
+    final summary = data;
+    final now = DateTime.now();
     return ScreenScroll(
+      onRefresh: _load,
       children: [
-        const MoniHeader(
-          subtitle: '11 月 4 日 · 週三',
-          title: '早安，Matt',
-          action: _Avatar(letter: 'M'),
-        ),
-        const _Hero(),
-        const SizedBox(height: 12),
-        const Row(
-          children: [
-            Expanded(child: _QuickCard(itemIndex: 0)),
-            SizedBox(width: 10),
-            Expanded(child: _QuickCard(itemIndex: 1)),
-            SizedBox(width: 10),
-            Expanded(child: _QuickCard(itemIndex: 2)),
+        if (summary == null) ...[
+          const MoniHeader(subtitle: ' ', title: 'Moni'),
+          LoadStatus(error: error, onRetry: _load),
+        ] else ...[
+          MoniHeader(
+            subtitle: formatDay(parseApiDate(summary.today)),
+            title: '${greetingFor(now)}，${summary.displayName}',
+            action: _Avatar(letter: _initial(summary.displayName)),
+          ),
+          _Hero(summary: summary, onEditBudget: () => _editBudget(summary)),
+          if (summary.categories.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                for (var i = 0; i < summary.categories.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(child: _QuickCard(category: summary.categories[i])),
+                ],
+              ],
+            ),
           ],
-        ),
-        const SizedBox(height: 14),
-        _AiCta(onTap: () => pushMoniPage(context, const AddEntryPage())),
-        SectionHead(
-          title: '目標進度',
-          link: '查看全部',
-          onLink: () => app.selectTab(MoniRoute.goals),
-        ),
-        _GoalSpotlight(pct: pct, goal: goal),
-        const SectionHead(title: '生活入口'),
-        _FoodCard(onTap: app.openFood),
+          const SizedBox(height: 14),
+          _EntryCta(
+            onTap: () => _openEntry(parseApiDate(summary.today)),
+          ),
+          const SectionHead(title: '本月收支'),
+          _MonthStats(summary: summary),
+        ],
       ],
     );
+  }
+
+  static String _initial(String name) {
+    final trimmed = name.trim();
+    return trimmed.isEmpty ? 'M' : trimmed.characters.first.toUpperCase();
   }
 }
 
@@ -76,10 +133,16 @@ class _Avatar extends StatelessWidget {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero();
+  const _Hero({required this.summary, required this.onEditBudget});
+
+  final HomeSummary summary;
+  final VoidCallback onEditBudget;
 
   @override
   Widget build(BuildContext context) {
+    final budget = summary.budgetAmount;
+    final safe = summary.safeToSpendToday;
+    final over = budget != null && summary.monthExpense >= budget;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -90,83 +153,95 @@ class _Hero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '今天安心可花',
-                  style: TextStyle(
-                    color: MoniColors.muted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: MoniColors.mintSoft,
-                  borderRadius: BorderRadius.all(Radius.circular(20)),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: MoniColors.mint,
-                          shape: BoxShape.circle,
-                        ),
-                        child: SizedBox(width: 6, height: 6),
-                      ),
-                      SizedBox(width: 6),
-                      Text(
-                        '節奏很好',
-                        style: TextStyle(
-                          color: MoniColors.mintText,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '\$ ${formatMoney(17680)}',
-            style: const TextStyle(
-              fontSize: 42,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -2,
-              color: MoniColors.ink,
-            ),
-          ),
           const Text(
-            '扣除固定支出與目標存款後，今天可以放心使用',
+            '今天安心可花',
             style: TextStyle(
               color: MoniColors.muted,
-              fontSize: 12,
-              height: 1.5,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const MoniProgress(pct: 59, color: MoniColors.mint, gap: 16),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '本月已用 \$${formatMoney(12320)}',
-                style: const TextStyle(color: MoniColors.muted, fontSize: 10),
+          if (budget == null || safe == null) ...[
+            const Text(
+              '尚未設定預算',
+              key: Key('hero-no-budget'),
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1,
+                color: MoniColors.ink,
               ),
-              Text(
-                '預算 \$${formatMoney(30000)}',
-                style: const TextStyle(color: MoniColors.muted, fontSize: 10),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '設定本月預算後，Moni 會算出你今天可以花多少。',
+              style: TextStyle(color: MoniColors.muted, fontSize: 12, height: 1.5),
+            ),
+            const SizedBox(height: 14),
+            GestureDetector(
+              key: const Key('hero-set-budget'),
+              onTap: onEditBudget,
+              behavior: HitTestBehavior.opaque,
+              child: const Text(
+                '設定本月預算　›',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: MoniColors.blue,
+                ),
               ),
-            ],
-          ),
+            ),
+          ] else ...[
+            Text(
+              '\$ ${formatMoney(safe)}',
+              key: const Key('hero-safe'),
+              style: const TextStyle(
+                fontSize: 42,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -2,
+                color: MoniColors.ink,
+              ),
+            ),
+            Text(
+              over
+                  ? '本月預算已經用完了'
+                  : '本月預算扣掉已花的，平均分給剩下的 ${summary.daysRemaining} 天',
+              style: const TextStyle(
+                color: MoniColors.muted,
+                fontSize: 12,
+                height: 1.5,
+              ),
+            ),
+            MoniProgress(
+              pct: (summary.budgetProgress ?? 0) * 100,
+              color: over ? MoniColors.coral : MoniColors.mint,
+              gap: 16,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '本月已用 \$${formatMoney(summary.monthExpense)}',
+                  style: const TextStyle(color: MoniColors.muted, fontSize: 10),
+                ),
+                GestureDetector(
+                  key: const Key('hero-edit-budget'),
+                  onTap: onEditBudget,
+                  behavior: HitTestBehavior.opaque,
+                  child: Text(
+                    '預算 \$${formatMoney(budget)}　調整',
+                    style: const TextStyle(
+                      color: MoniColors.muted,
+                      fontSize: 10,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -174,26 +249,27 @@ class _Hero extends StatelessWidget {
 }
 
 class _QuickCard extends StatelessWidget {
-  const _QuickCard({required this.itemIndex});
-  final int itemIndex;
+  const _QuickCard({required this.category});
+  final HomeCategory category;
 
   @override
   Widget build(BuildContext context) {
-    final item = todayCategories[itemIndex];
     return Container(
       constraints: const BoxConstraints(minHeight: 102),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Color(item.tint),
+        color: tintFromHex(category.color),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.icon, style: const TextStyle(fontSize: 17)),
+          Icon(moniIcon(category.icon), size: 18, color: MoniColors.ink),
           const SizedBox(height: 12),
           Text(
-            item.amountLabel,
+            '\$${formatMoney(category.amount)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
@@ -202,7 +278,9 @@ class _QuickCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            item.label,
+            '${category.name} · 本月',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: MoniColors.muted, fontSize: 11),
           ),
         ],
@@ -211,13 +289,14 @@ class _QuickCard extends StatelessWidget {
   }
 }
 
-class _AiCta extends StatelessWidget {
-  const _AiCta({required this.onTap});
+class _EntryCta extends StatelessWidget {
+  const _EntryCta({required this.onTap});
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      key: const Key('home-add-entry'),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -249,7 +328,7 @@ class _AiCta extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '一句話就能記帳',
+                    '記一筆',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -257,7 +336,7 @@ class _AiCta extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: 4),
-                  Text('例如「午餐吃漢堡和飲料 180」', style: kSmall),
+                  Text('選分類、輸入金額，記到今天', style: kSmall),
                 ],
               ),
             ),
@@ -269,55 +348,50 @@ class _AiCta extends StatelessWidget {
   }
 }
 
-class _GoalSpotlight extends StatelessWidget {
-  const _GoalSpotlight({required this.pct, required this.goal});
-  final int pct;
-  final FinancialGoal goal;
+class _MonthStats extends StatelessWidget {
+  const _MonthStats({required this.summary});
+  final HomeSummary summary;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 15),
       decoration: BoxDecoration(
         color: MoniColors.soft,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         children: [
-          Container(
-            width: 46,
-            height: 46,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: MoniColors.blueSoft,
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Text(goal.icon, style: const TextStyle(fontSize: 20)),
-          ),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: Text(goal.title, style: kItemTitle)),
-                    Text(
-                      '$pct%',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: MoniColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '\$${formatMoney(goal.currentAmount)} / \$${formatMoney(goal.targetAmount)} · 12 月達成',
-                  style: kSmall,
-                ),
-                MoniProgress(pct: pct, color: MoniColors.blue),
-              ],
+          _Stat(label: '今日支出', amount: summary.todayExpense),
+          _Stat(label: '本月支出', amount: summary.monthExpense),
+          _Stat(label: '本月收入', amount: summary.monthIncome),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.amount});
+  final String label;
+  final num amount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: kSmall),
+          const SizedBox(height: 4),
+          Text(
+            '\$${formatMoney(amount)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: MoniColors.ink,
             ),
           ),
         ],
@@ -326,70 +400,69 @@ class _GoalSpotlight extends StatelessWidget {
   }
 }
 
-class _FoodCard extends StatelessWidget {
-  const _FoodCard({required this.onTap});
-  final VoidCallback onTap;
+class _BudgetDialog extends StatefulWidget {
+  const _BudgetDialog({this.initial});
+  final num? initial;
+
+  @override
+  State<_BudgetDialog> createState() => _BudgetDialogState();
+}
+
+class _BudgetDialogState extends State<_BudgetDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial == null ? '' : formatMoney(widget.initial!).replaceAll(',', ''),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String? get _valid {
+    final text = _controller.text.trim();
+    final value = double.tryParse(text);
+    if (value == null || value <= 0) return null;
+    return text;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      key: const Key('open-food'),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: MoniColors.line),
-        ),
-        child: const Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.all(Radius.circular(12)),
-              child: Image(
-                image: AssetImage('assets/images/moni_icon.png'),
-                width: 38,
-                height: 38,
-                fit: BoxFit.cover,
-              ),
-            ),
-            SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'TODAY',
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: MoniColors.violet,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                  SizedBox(height: 5),
-                  Text(
-                    '今天吃什麼？讓 Moni 依照你的預算規劃三餐。',
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: MoniColors.ink,
-                    ),
-                  ),
-                  SizedBox(height: 7),
-                  Text(
-                    '規劃明日三餐　›',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: MoniColors.blue,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      title: const Text(
+        '本月預算',
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 18,
+          color: MoniColors.ink,
         ),
       ),
+      content: TextField(
+        key: const Key('budget-field'),
+        controller: _controller,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(prefixText: '\$ ', hintText: '例如 30000'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(
+            '取消',
+            style: TextStyle(color: MoniColors.muted, fontWeight: FontWeight.w700),
+          ),
+        ),
+        TextButton(
+          key: const Key('budget-save'),
+          onPressed: _valid == null ? null : () => Navigator.pop(context, _valid),
+          child: const Text(
+            '儲存',
+            style: TextStyle(color: MoniColors.ink, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
     );
   }
 }

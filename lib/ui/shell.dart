@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../app/moni_controller.dart';
-import '../theme/moni_theme.dart';
-import 'coach_screen.dart';
-import 'food_screen.dart';
-import 'goals_screen.dart';
-import 'home_screen.dart';
-import 'profile_screen.dart';
-import 'records_screen.dart';
-import 'report_screen.dart';
 import '../domain/models.dart';
+import '../theme/moni_theme.dart';
+import 'home_screen.dart';
+import 'records_screen.dart';
 
 class MoniShell extends StatelessWidget {
   const MoniShell({super.key});
@@ -25,33 +20,33 @@ class MoniShell extends StatelessWidget {
         child: switch (app.route) {
           MoniRoute.home => const HomeScreen(),
           MoniRoute.records => const RecordsScreen(),
-          MoniRoute.coach => const CoachScreen(),
-          MoniRoute.goals => const GoalsScreen(),
-          MoniRoute.profile => const ProfileScreen(),
-          MoniRoute.food => const FoodScreen(),
-          MoniRoute.nearby => const NearbyScreen(),
-          MoniRoute.report => const ReportScreen(),
         },
       ),
-      bottomNavigationBar: app.showTabs
-          ? MoniTabBar(active: app.route, onChanged: app.selectTab)
-          : null,
+      bottomNavigationBar: MoniTabBar(
+        active: app.route,
+        onChanged: app.selectTab,
+        // 暫時的做法：點「登出」就直接登出，之後再改成正式的帳號頁。
+        onLogout: app.logout,
+      ),
     );
   }
 }
 
 class MoniTabBar extends StatelessWidget {
-  const MoniTabBar({super.key, required this.active, required this.onChanged});
+  const MoniTabBar({
+    super.key,
+    required this.active,
+    required this.onChanged,
+    required this.onLogout,
+  });
 
   final MoniRoute active;
   final ValueChanged<MoniRoute> onChanged;
+  final VoidCallback onLogout;
 
   static const _tabs = <(MoniRoute, String, String)>[
     (MoniRoute.home, '⌂', '首頁'),
     (MoniRoute.records, '▤', '記帳'),
-    (MoniRoute.coach, '✦', 'Moni'),
-    (MoniRoute.goals, '◇', '目標'),
-    (MoniRoute.profile, '○', '我的'),
   ];
 
   @override
@@ -69,55 +64,90 @@ class MoniTabBar extends StatelessWidget {
             children: [
               for (final tab in _tabs)
                 Expanded(
-                  child: GestureDetector(
+                  child: _TabItem(
                     key: Key('tab-${tab.$1.name}'),
-                    onTap: () => onChanged(tab.$1),
-                    behavior: HitTestBehavior.opaque,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tab.$2,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: active == tab.$1
-                                ? FontWeight.w800
-                                : FontWeight.w500,
-                            color: active == tab.$1
-                                ? MoniColors.ink
-                                : MoniColors.faint,
-                          ),
-                        ),
-                        Text(
-                          tab.$3,
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: active == tab.$1
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                            color: active == tab.$1
-                                ? MoniColors.ink
-                                : MoniColors.faint,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: active == tab.$1
-                                ? MoniColors.ink
-                                : Colors.transparent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
+                    selected: active == tab.$1,
+                    label: tab.$3,
+                    icon: Text(
+                      tab.$2,
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: active == tab.$1
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                        color: active == tab.$1
+                            ? MoniColors.ink
+                            : MoniColors.faint,
+                      ),
                     ),
+                    onTap: () => onChanged(tab.$1),
                   ),
                 ),
+              Expanded(
+                child: _TabItem(
+                  key: const Key('tab-logout'),
+                  selected: false,
+                  label: '登出',
+                  icon: const SizedBox(
+                    height: 23,
+                    child: Icon(
+                      Icons.logout_rounded,
+                      size: 18,
+                      color: MoniColors.faint,
+                    ),
+                  ),
+                  onTap: onLogout,
+                ),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _TabItem extends StatelessWidget {
+  const _TabItem({
+    super.key,
+    required this.selected,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final String label;
+  final Widget icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          icon,
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? MoniColors.ink : MoniColors.faint,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Container(
+            width: 4,
+            height: 4,
+            decoration: BoxDecoration(
+              color: selected ? MoniColors.ink : Colors.transparent,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ],
       ),
     );
   }

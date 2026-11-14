@@ -2,24 +2,59 @@ import 'package:flutter/material.dart';
 
 import '../theme/moni_theme.dart';
 
+/// 新增分類時可以挑的圖示。
+const categoryIconChoices = [
+  'restaurant',
+  'coffee',
+  'apple',
+  'train',
+  'shopping',
+  'game',
+  'home',
+  'gift',
+  'wallet',
+  'movie',
+  'tag',
+  'grid',
+];
+
+/// 分類圖示。同時認得 App 自己的名稱（restaurant）和 API 預設分類的名稱（Utensils）。
 IconData moniIcon(String key) {
   return switch (key) {
-    'restaurant' => Icons.restaurant,
-    'coffee' => Icons.coffee_outlined,
+    'restaurant' || 'Utensils' || 'UtensilsCrossed' => Icons.restaurant,
+    'coffee' || 'Coffee' => Icons.coffee_outlined,
+    'Cup' => Icons.local_cafe_outlined,
+    'Cookie' => Icons.cookie_outlined,
     'apple' => Icons.eco_outlined,
     'train' => Icons.train,
-    'shopping' => Icons.shopping_bag_outlined,
-    'game' => Icons.sports_esports_outlined,
-    'home' => Icons.home_outlined,
-    'gift' => Icons.card_giftcard_outlined,
-    'wallet' => Icons.account_balance_wallet_outlined,
+    'Bus' => Icons.directions_bus_outlined,
+    'shopping' || 'ShoppingBag' => Icons.shopping_bag_outlined,
+    'game' || 'Gamepad2' => Icons.sports_esports_outlined,
+    'home' || 'Home' => Icons.home_outlined,
+    'gift' || 'Gift' => Icons.card_giftcard_outlined,
+    'wallet' || 'Wallet' => Icons.account_balance_wallet_outlined,
     'movie' => Icons.movie_outlined,
     'tag' => Icons.label_outline,
     'grid' => Icons.grid_view_rounded,
     'work' => Icons.work_outline,
     'refund' => Icons.replay,
+    'Heart' => Icons.favorite_border,
+    'TrendingUp' => Icons.trending_up,
+    'Plus' => Icons.add_circle_outline,
     _ => Icons.circle_outlined,
   };
+}
+
+/// 把 API 的 #RRGGBB 轉成淡淡的底色，沒有顏色時用 [fallback]。
+Color tintFromHex(String? hex, {Color fallback = MoniColors.soft}) {
+  if (hex == null) return fallback;
+  final cleaned = hex.replaceFirst('#', '');
+  final value = int.tryParse(cleaned, radix: 16);
+  if (value == null || cleaned.length != 6) return fallback;
+  return Color.alphaBlend(
+    Color(0xFF000000 | value).withValues(alpha: 0.2),
+    Colors.white,
+  );
 }
 
 class NoGlowScrollBehavior extends ScrollBehavior {
@@ -89,6 +124,61 @@ Future<void> showMoniInfo(BuildContext context, String title, String message) {
   );
 }
 
+/// 需要使用者確認的動作（刪除等）。按「確定」回傳 true。
+Future<bool> showMoniConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmLabel = '確定',
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: Colors.white,
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 18,
+          color: MoniColors.ink,
+        ),
+      ),
+      content: Text(
+        message,
+        style: const TextStyle(
+          color: MoniColors.muted,
+          height: 1.45,
+          fontSize: 14,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text(
+            '取消',
+            style: TextStyle(
+              color: MoniColors.muted,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        TextButton(
+          key: const Key('confirm-yes'),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(
+            confirmLabel,
+            style: const TextStyle(
+              color: MoniColors.danger,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
 class MoniPage extends StatelessWidget {
   const MoniPage({super.key, required this.child});
 
@@ -104,16 +194,87 @@ class MoniPage extends StatelessWidget {
 }
 
 class ScreenScroll extends StatelessWidget {
-  const ScreenScroll({super.key, required this.children, this.padding});
+  const ScreenScroll({
+    super.key,
+    required this.children,
+    this.padding,
+    this.onRefresh,
+  });
 
   final List<Widget> children;
   final EdgeInsetsGeometry? padding;
 
+  /// 有給的話支援下拉重新整理。
+  final Future<void> Function()? onRefresh;
+
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    final list = ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: padding ?? const EdgeInsets.fromLTRB(20, 0, 20, 30),
       children: children,
+    );
+    if (onRefresh == null) return list;
+    return RefreshIndicator(
+      color: MoniColors.ink,
+      onRefresh: onRefresh!,
+      child: list,
+    );
+  }
+}
+
+/// 載入中、讀取失敗時顯示的區塊。
+class LoadStatus extends StatelessWidget {
+  const LoadStatus({super.key, this.error, required this.onRetry});
+
+  /// null 代表載入中。
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 60),
+      child: Center(
+        child: error == null
+            ? const SizedBox(
+                width: 26,
+                height: 26,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: MoniColors.ink,
+                ),
+              )
+            : Column(
+                children: [
+                  Text(
+                    error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: MoniColors.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  GestureDetector(
+                    onTap: onRetry,
+                    behavior: HitTestBehavior.opaque,
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text(
+                        '重試',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: MoniColors.blue,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

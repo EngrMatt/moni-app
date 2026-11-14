@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/moni_controller.dart';
-import '../../data/catalog.dart';
+import '../../data/moni_api.dart';
 import '../../domain/models.dart';
 import '../../theme/moni_theme.dart';
 import '../widgets.dart';
@@ -16,47 +16,71 @@ class CategoryManagerPage extends StatefulWidget {
 class _CategoryManagerPageState extends State<CategoryManagerPage> {
   TxType type = TxType.expense;
   bool adding = false;
+  bool busy = false;
   String label = '';
   String icon = categoryIconChoices.first;
 
   @override
+  void initState() {
+    super.initState();
+    AppScope.read(context).loadCategories();
+  }
+
+  void _closeForm() {
+    setState(() {
+      adding = false;
+      label = '';
+      icon = categoryIconChoices.first;
+    });
+  }
+
+  Future<void> _delete(LedgerCategory category) async {
+    final app = AppScope.read(context);
+    final ok = await showMoniConfirm(
+      context,
+      title: '刪除「${category.name}」？',
+      message: '之前用這個分類記的帳會保留，但之後記帳就選不到它了。',
+      confirmLabel: '刪除',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await app.deleteCategory(category.id);
+    } on ApiException catch (e) {
+      if (mounted) showMoniInfo(context, '沒有刪除成功', e.message);
+    }
+  }
+
+  Future<void> _create() async {
+    final app = AppScope.read(context);
+    setState(() => busy = true);
+    try {
+      await app.addCategory(label.trim(), icon, type);
+      if (!mounted) return;
+      setState(() => busy = false);
+      _closeForm();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      showMoniInfo(context, '沒有新增成功', e.message);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final shown = app.categories.where((item) => item.type == type).toList();
+    final shown = app.categoriesFor(type);
     return MoniPage(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: adding ? _addForm(app) : _list(app, shown),
+        child: adding ? _addForm() : _list(shown),
       ),
     );
   }
 
-  void _rejectLocked(LedgerCategory category) {
-    showMoniInfo(
-      context,
-      '此分類已鎖定',
-      '「${category.label}」已被 ${category.usageCount} 筆帳目使用，為保留歷史帳目，不能刪除。',
-    );
-  }
-
-  Widget _list(MoniController app, List<LedgerCategory> shown) {
+  Widget _list(List<LedgerCategory> shown) {
     return ListView(
       children: [
-        CloseBar(
-          title: '分類管理',
-          onClose: () => Navigator.pop(context),
-          trailing: GestureDetector(
-            onTap: app.restoreDefaultCategories,
-            child: const Text(
-              '恢復預設',
-              style: TextStyle(
-                fontSize: 11,
-                color: MoniColors.blue,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ),
+        CloseBar(title: '分類管理', onClose: () => Navigator.pop(context)),
         const SizedBox(height: 16),
         MoniSegment(
           labels: const ['支出', '收入'],
@@ -68,12 +92,8 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 17),
           child: Text(
-            '已有帳目使用的分類會鎖定刪除',
-            style: TextStyle(
-              fontSize: 11,
-              color: MoniColors.muted,
-              height: 1.6,
-            ),
+            '刪除分類不會影響已經記好的帳',
+            style: TextStyle(fontSize: 11, color: MoniColors.muted, height: 1.6),
           ),
         ),
         LayoutBuilder(
@@ -85,6 +105,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
               children: [
                 for (final category in shown)
                   Container(
+                    key: Key('manage-${category.id}'),
                     width: width,
                     height: 103,
                     alignment: Alignment.center,
@@ -110,35 +131,30 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          category.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: MoniColors.ink,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            category.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: MoniColors.ink,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
-                        if (category.usageCount > 0)
-                          GestureDetector(
-                            onTap: () => _rejectLocked(category),
-                            child: const Icon(
-                              Icons.lock_outline,
-                              size: 14,
-                              color: MoniColors.faint,
-                            ),
-                          )
-                        else
-                          GestureDetector(
-                            onTap: () => app.deleteCategory(category.id),
-                            child: const Icon(
-                              Icons.remove_circle,
-                              size: 17,
-                              color: MoniColors.danger,
-                            ),
+                        GestureDetector(
+                          key: Key('delete-${category.id}'),
+                          onTap: () => _delete(category),
+                          behavior: HitTestBehavior.opaque,
+                          child: const Icon(
+                            Icons.remove_circle,
+                            size: 17,
+                            color: MoniColors.danger,
                           ),
+                        ),
                       ],
                     ),
                   ),
@@ -148,6 +164,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
         ),
         const SizedBox(height: 23),
         MoniPrimaryButton(
+          key: const Key('category-add'),
           label: '＋ 新增分類',
           onPressed: () => setState(() => adding = true),
         ),
@@ -156,11 +173,20 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
     );
   }
 
-  Widget _addForm(MoniController app) {
+  Widget _addForm() {
     return ListView(
       children: [
         CloseBar(title: '分類管理', onClose: () => Navigator.pop(context)),
         const SizedBox(height: 19),
+        Text(
+          type == TxType.expense ? '新增支出分類' : '新增收入分類',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: MoniColors.muted,
+          ),
+        ),
+        const SizedBox(height: 14),
         const Text(
           '分類名稱',
           style: TextStyle(
@@ -171,6 +197,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
         ),
         const SizedBox(height: 8),
         TextField(
+          key: const Key('category-name'),
           maxLength: 20,
           onChanged: (value) => setState(() => label = value),
           style: const TextStyle(fontSize: 13, color: MoniColors.ink),
@@ -212,9 +239,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
                   height: 50,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: icon == name
-                        ? MoniColors.yellowSoft
-                        : MoniColors.soft,
+                    color: icon == name ? MoniColors.yellowSoft : MoniColors.soft,
                     borderRadius: BorderRadius.circular(14),
                     border: icon == name
                         ? Border.all(color: MoniColors.yellow)
@@ -227,24 +252,12 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
         ),
         const SizedBox(height: 23),
         MoniPrimaryButton(
-          label: '新增分類',
-          onPressed: label.trim().isEmpty
-              ? null
-              : () {
-                  app.addCategory(label.trim(), icon, type);
-                  setState(() {
-                    adding = false;
-                    label = '';
-                    icon = categoryIconChoices.first;
-                  });
-                },
+          key: const Key('category-create'),
+          label: busy ? '新增中…' : '新增分類',
+          onPressed: label.trim().isEmpty || busy ? null : _create,
         ),
         GestureDetector(
-          onTap: () => setState(() {
-            adding = false;
-            label = '';
-            icon = categoryIconChoices.first;
-          }),
+          onTap: busy ? null : _closeForm,
           child: const SizedBox(
             height: 44,
             child: Center(
