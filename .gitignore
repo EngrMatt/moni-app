@@ -54,3 +54,6 @@ app.*.map.json
 .env.*
 *.apk
 *.aab
+
+# docs
+docs/
