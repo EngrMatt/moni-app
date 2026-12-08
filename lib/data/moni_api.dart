@@ -8,12 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/format.dart';
 import '../domain/models.dart';
 
-/// API 位置。Android 模擬器要用 10.0.2.2 才連得到你這台電腦的 localhost。
-/// 實體手機請改成電腦的區網 IP：
-/// `flutter run --dart-define=API_BASE_URL=http://192.168.x.x:8077`
+/// 預設使用 Azure API；本機開發可透過 API_BASE_URL 覆寫。
 const defaultApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://10.0.2.2:8077',
+  defaultValue: 'https://moni-api.yellowbush-65f992d5.southeastasia.azurecontainerapps.io',
 );
 
 class ApiException implements Exception {

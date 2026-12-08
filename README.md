@@ -1,6 +1,6 @@
 # Moni
 
-記帳的 Flutter App，目前只啟用 Android，連到本機的 [moni-api](../moni-api)。
+記帳的 Flutter App，目前只啟用 Android，預設連到 Azure 上的 moni-api。
 
 ## 畫面
 
@@ -13,7 +13,7 @@
 
 ## 執行
 
-先把 API 跑起來（在 `moni-api` 底下 `docker compose up -d`，會開在 8077 埠），再啟動 App。需要 Flutter SDK，以及一台已啟動的 Android 模擬器或實機。
+需要 Flutter SDK，以及一台已啟動的 Android 模擬器或實機。
 
 ```bash
 flutter pub get
@@ -25,13 +25,13 @@ flutter run
 
 ### API 位置
 
-預設連 `http://10.0.2.2:8077`，這是 Android 模擬器用來連到你電腦 localhost 的固定位址。用實體手機時改成電腦的區網 IP：
+預設連線至 `https://moni-api.yellowbush-65f992d5.southeastasia.azurecontainerapps.io`。本機開發時，Android 模擬器可透過以下設定連至電腦的 API：
 
 ```bash
-flutter run --dart-define=API_BASE_URL=http://192.168.x.x:8077
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8077
 ```
 
-目前 Android 開了明碼 HTTP（`usesCleartextTraffic`），只為了連本機開發；上線前要改成 HTTPS 並拿掉。
+實體手機連本機 API 時，將 `10.0.2.2` 換成電腦的區網 IP。目前 Android 仍允許明碼 HTTP，以支援本機開發。
 
 ## 測試
 
